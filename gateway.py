@@ -67,6 +67,31 @@ def exe(agent):
     return shutil.which({"grok-build": "grok"}.get(agent, agent) + (".exe" if os.name == "nt" else ""))
 
 
+# Tool or Tool(specifier), the rule syntax in Claude's and Grok's own help.
+# `Bash(git *)` is the documented shape; these prefixes are the ordinary
+# status/test commands. Bare Bash, git push, and network tools are not listed,
+# so they still prompt or fail closed. acceptEdits covers in-directory edits.
+CLAUDE_ALLOWED = (
+    "Edit", "Read",
+    "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git commit *)",
+    "Bash(npm run *)", "Bash(npm test *)", "Bash(python *)", "Bash(pytest *)",
+    "PowerShell(git status *)", "PowerShell(git diff *)", "PowerShell(git log *)", "PowerShell(git commit *)",
+    "PowerShell(npm run *)", "PowerShell(npm test *)", "PowerShell(python *)", "PowerShell(pytest *)",
+)
+GROK_ALLOWED = (
+    "Read", "Grep",
+    "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git commit *)",
+    "Bash(npm run *)", "Bash(python *)", "Bash(pytest *)",
+)
+
+
+def allow_args(flag, rules):
+    args = []
+    for rule in rules:
+        args += [flag, rule]
+    return args
+
+
 def command(agent, session, prompt):
     program = exe(agent)
     if not program:
@@ -78,8 +103,10 @@ def command(agent, session, prompt):
     args = ["-p", "--output-format", "stream-json", "--verbose"] if agent == "claude" else ["--output-format", "streaming-messages-json"]
     if session:
         args += ["--resume", session]
+    if agent == "claude":
+        args += ["--permission-mode", "acceptEdits", *allow_args("--allowedTools", CLAUDE_ALLOWED)]
     if agent == "grok-build":
-        args += ["-p", prompt]
+        args += ["--permission-mode", "acceptEdits", *allow_args("--allow", GROK_ALLOWED), "-p", prompt]
     if agent == "claude" and os.getenv("NAVIS_CLAUDE_PROFILE"):
         return ["powershell", "-NoProfile", "-File", str(ROOT/"claude-profile.ps1"), *args], prompt
     if agent == "claude":
@@ -139,6 +166,7 @@ def worker(task):
     if not claim_worker(task):
         return
     pending = {}
+    grok_blocked = False
     info = row(task)
     proc = None
     close_job = None
@@ -266,12 +294,25 @@ def worker(task):
                 db.execute("UPDATE tasks SET session=? WHERE id=?", (session_id(session), task))
             if tag == "item.completed" and obj.get("item", {}).get("type") == "agent_message":
                 event(task, "reply", obj["item"]["text"])
+            elif tag == "system" and obj.get("subtype") == "permission_denied":
+                event(task, "error", "Permission denied without an operable approval request")
             elif tag == "result":
                 event(task, "reply", obj.get("result") or obj.get("errors") or tag)
                 terminal = "failed" if obj.get("is_error") else "completed"
                 if obj.get("permission_denials"):
-                    terminal = "failed"
                     event(task, "permissions", json.dumps(obj["permission_denials"], ensure_ascii=False))
+                    terminal = "failed"
+                    event(task, "error", "Agent exited while approval was still awaiting_authorization" if pending
+                          else "Permission denied without an operable approval request")
+            elif tag == "user" and info["agent"] == "grok-build":
+                content = obj.get("message", {}).get("content", [])
+                blocks = content if isinstance(content, list) else []
+                blocked = any(isinstance(block, dict) and block.get("is_error") and "blocked this action" in str(block.get("content", "")) for block in blocks)
+                if blocked:
+                    grok_blocked = True
+                    event(task, "error", "Grok blocked a tool call that still required approval. streaming-messages-json has no permission-request event, so it was not parked as awaiting_authorization")
+                else:
+                    event(task, "progress", "user tool_result")
             elif tag in ("turn.completed", "turn.failed"):
                 terminal = "completed" if tag == "turn.completed" else "failed"
                 if tag == "turn.failed":
@@ -287,9 +328,12 @@ def worker(task):
             if answer:
                 event(task, "reply", answer)
         state = "cancelled" if cancelled else "failed" if rc else terminal or "unknown"
+        if grok_blocked and not pending and not cancelled:
+            state = "failed"
         if expired:
             state = "failed"
-            event(task, "error", "Worker timed out: " + timeout_reason)
+            reason = "Timed out waiting for approval" if pending else "Worker timed out: " + timeout_reason
+            event(task, "error", reason)
         event(task, "exit", rc)
     except Exception as exc:
         db.rollback()
@@ -342,7 +386,7 @@ def dispatch(op, p):
             items.append({"agent":n,"display_name":{"deepseek":"DeepSeek Harness","grok-build":"Grok Build","grok-bot":"Grok Bot","claude":"Claude Code","codex":"Codex"}[n],
                           "executable":executable,"interface":spec.protocol,"executable_available":bool(executable),
                           "last_observed":dict(latest) if latest else None,"auth":"unverified until actual turn",
-                          "approval_roundtrip":n=="codex","native_resume":spec.native_resume,
+                          "approval_roundtrip":n in ("codex","claude"),"native_resume":spec.native_resume,
                           "operations":(["start","receive","status","cancel"]+(["resume","send after turn"] if spec.native_resume else [])) if executable else []})
         return items
     if op == "get_agent_status":
@@ -386,7 +430,10 @@ def dispatch(op, p):
         reply = db.execute("""SELECT seq,body FROM events WHERE id=? AND kind='reply'
             AND seq>(SELECT coalesce(max(seq),0) FROM events WHERE id=? AND kind='user')
             ORDER BY seq DESC LIMIT 1""",(task,task)).fetchone()
-        return {"state":info["state"],"session":info["session"],"reply":dict(reply) if reply else None}
+        waiting = [dict(r) for r in db.execute(
+            "SELECT key,operation,detail FROM approvals WHERE task=? AND delivered=0 AND decision IS NULL",(task,))]
+        return {"state":info["state"],"session":info["session"],"reply":dict(reply) if reply else None,
+                "pending_approvals":waiting}
     if op == "list_messages":
         return [dict(r) for r in db.execute("""
             SELECT m.*, CASE WHEN EXISTS(SELECT 1 FROM events e
