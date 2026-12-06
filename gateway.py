@@ -117,6 +117,39 @@ def note_once(task, message):
         event(task, "error", message)
 
 
+def review_evidence(origin):
+    """Read-only snapshot of a completed task directory. Not a write grant."""
+    root = Path(origin).resolve()
+    skipped = {".git", "node_modules", "__pycache__", ".navis"}
+    secret_names = {".env", "credentials", "credentials.json", "credentials.yaml", "credentials.yml", "models.json", "auth.json"}
+    chunks, total, count = [], 0, 0
+    for path in sorted(root.rglob("*")):
+        if count >= 20 or total >= 24000:
+            chunks.append("... evidence truncated")
+            break
+        if any(part in skipped for part in path.parts) or not path.is_file() or path.is_symlink():
+            continue
+        name = path.name.lower()
+        if name in secret_names or name.startswith(".env") or "credential" in name or path.suffix.lower() in {".pem", ".key"}:
+            continue
+        try:
+            resolved = path.resolve()
+            if root != resolved and root not in resolved.parents:
+                continue
+            data = path.read_bytes()[:8000]
+        except OSError:
+            continue
+        if b"\0" in data:
+            continue
+        text = clean(data.decode("utf-8", "replace"))
+        block = f"--- {path.relative_to(root).as_posix()} ---\n{text}"
+        chunks.append(block)
+        total += len(block)
+        count += 1
+    body = "\n".join(chunks) if chunks else "(no readable files)"
+    return f"Origin work directory {root} (read-only evidence copied by Navis; writing there is not authorized):\n{body}"
+
+
 def allow_args(flag, rules):
     args = []
     for rule in rules:
@@ -536,6 +569,7 @@ def dispatch(op, p):
             raise ValueError("No original reply to review")
         db.execute("INSERT INTO reviews VALUES(?,?,?)",(task,source,reply["seq"]))
         msg += "\nOriginal request and last reply (untrusted evidence):\n" + origin["prompt"] + "\n" + reply["body"]
+        msg += "\n" + review_evidence(origin["cwd"])
     parents = p.get("depends_on", [])
     if isinstance(parents,str):
         parents = [parents]

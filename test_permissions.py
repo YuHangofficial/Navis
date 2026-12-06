@@ -267,6 +267,44 @@ print(r"failed to load configuration: D:\dummy\.codex\config.toml:1:16: unknown 
         errors = [row[0] for row in self.g.db.execute("SELECT body FROM events WHERE kind='error'")]
         self.assertIn(self.g.CODEX_CONFIG, errors)
 
+    def test_review_receives_origin_materials_without_write_grant(self):
+        origin = Path(self.root, "work-grok")
+        reviewer = Path(self.root, "work-codex")
+        origin.mkdir()
+        reviewer.mkdir()
+        (origin / "navis-grok-probe.txt").write_text("ACCEPT2-MARKER-GROK", encoding="utf-8")
+        (origin / ".env").write_text("api_key=should-not-appear", encoding="utf-8")
+        outside = Path(self.root, "secret.txt")
+        outside.write_text("OUTSIDE-SECRET", encoding="utf-8")
+        linked = False
+        try:
+            (origin / "link.txt").symlink_to(outside)
+            linked = True
+        except OSError:
+            linked = False
+        with patch.object(self.g, "exe", return_value=sys.executable), patch.object(self.g.subprocess, "Popen"):
+            source = self.g.handle("assign_task", dict(agent="grok-build", cwd=str(origin), message="create the probe"))["task_id"]
+            self.g.db.execute("UPDATE tasks SET state='completed' WHERE id=?", (source,))
+            self.g.db.execute("INSERT INTO events(id,kind,body,at) VALUES(?,?,?,?)", (source, "reply", "created", time.time()))
+            review = self.g.handle("assign_task", dict(agent="claude", cwd=str(reviewer), message="review the delivery", review_of=source))["task_id"]
+        prompt = self.g.row(review)["prompt"]
+        self.assertIn(str(origin.resolve()), prompt)
+        self.assertIn("navis-grok-probe.txt", prompt)
+        self.assertIn("ACCEPT2-MARKER-GROK", prompt)
+        self.assertIn("writing there is not authorized", prompt)
+        self.assertNotIn("should-not-appear", prompt)
+        if linked:
+            self.assertNotIn("OUTSIDE-SECRET", prompt)
+        self.assertNotEqual(self.g.row(review)["cwd"], self.g.row(source)["cwd"])
+        self.assertEqual(list(reviewer.iterdir()), [])
+        with patch.object(self.g, "exe", return_value=sys.executable):
+            claude, _ = self.g.command("claude", None, prompt, str(reviewer))
+            grok, _ = self.g.command("grok-build", None, prompt, str(reviewer))
+        self.assertNotIn("--add-dir", claude)
+        allows = [grok[i + 1] for i, arg in enumerate(grok) if arg == "--allow"]
+        self.assertFalse(any(str(origin.resolve()) in rule for rule in allows))
+        self.assertTrue(any(str(reviewer.resolve()) in rule for rule in allows))
+
 
 if __name__ == "__main__":
     unittest.main()
