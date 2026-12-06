@@ -72,11 +72,19 @@ class Permissions(unittest.TestCase):
         with patch.object(self.g, "exe", return_value=sys.executable):
             claude, claude_stdin = self.g.command("claude", None, "write the probe")
             grok, grok_stdin = self.g.command("grok-build", None, "write the probe")
+            scoped = self.g.command("grok-build", None, "write the probe", cwd="/work/auth")[0]
         self.assertEqual(claude[claude.index("--permission-mode") + 1], "acceptEdits")
         self.assertEqual(claude[claude.index("--permission-prompts") + 1], "host")
         self.assertEqual([claude[i + 1] for i, arg in enumerate(claude) if arg == "--allowedTools"], list(self.g.CLAUDE_ALLOWED))
         self.assertEqual(grok[grok.index("--permission-mode") + 1], "acceptEdits")
-        self.assertEqual([grok[i + 1] for i, arg in enumerate(grok) if arg == "--allow"], list(self.g.GROK_ALLOWED))
+        allows = [scoped[i + 1] for i, arg in enumerate(scoped) if arg == "--allow"]
+        self.assertEqual(allows[:len(self.g.GROK_ALLOWED)], list(self.g.GROK_ALLOWED))
+        self.assertIn("Edit(./**)", allows)
+        self.assertIn("Write(./**)", allows)
+        self.assertIn("Edit(/work/auth/**)", allows)
+        self.assertIn("Write(/work/auth/**)", allows)
+        self.assertNotIn("Edit", allows)
+        self.assertNotIn("--permission-prompt-tool", claude)
         self.assertEqual(grok_stdin, "")
         self.assertTrue(claude_stdin)
         for arg in (*claude, *grok, *self.g.CLAUDE_ALLOWED, *self.g.GROK_ALLOWED):
@@ -220,7 +228,7 @@ print(json.dumps({{"type":"result","session_id":{SESSION!r},"result":"not grante
         self.assertEqual(self.g.db.execute("SELECT count(*) FROM approvals").fetchone()[0], 0)
         self.assertFalse(Path(self.root, PROBE).exists())
         errors = [row[0] for row in self.g.db.execute("SELECT body FROM events WHERE kind='error'")]
-        self.assertIn("Permission denied without an operable approval request", errors)
+        self.assertIn(self.g.CLAUDE_UNPARKED, errors)
 
     def test_grok_block_fails_closed_with_a_clear_reason(self):
         task = self.assign()
@@ -234,6 +242,30 @@ print(json.dumps({{"type":"result","session_id":{SESSION!r},"is_error":False,"re
         self.assertEqual(self.g.db.execute("SELECT count(*) FROM approvals").fetchone()[0], 0)
         errors = [row[0] for row in self.g.db.execute("SELECT body FROM events WHERE kind='error'")]
         self.assertTrue(any("no permission-request event" in body for body in errors))
+
+    def test_grok_headless_write_refusal_fails_closed(self):
+        task = self.assign()
+        script = f"""import json, sys
+print("permission required: Write C:/work/navis-grok-probe.txt was not run, as a headless run cannot ask for approval", file=sys.stderr, flush=True)
+print(json.dumps({{"type":"result","session_id":{SESSION!r},"is_error":False,"result":"cancelled"}}), flush=True)
+"""
+        self.run_worker(task, script, "grok-build")
+        self.assertEqual(self.g.row(task)["state"], "failed")
+        self.assertEqual(self.g.db.execute("SELECT count(*) FROM approvals").fetchone()[0], 0)
+        self.assertFalse(Path(self.root, PROBE).exists())
+        errors = [row[0] for row in self.g.db.execute("SELECT body FROM events WHERE kind='error'")]
+        self.assertIn(self.g.GROK_UNPARKED, errors)
+
+    def test_codex_config_load_failure_is_named(self):
+        self.assertEqual(self.g.refusal_message("codex", r"failed to load configuration: D:\dummy\.codex\config.toml:1:16: unknown variant"), self.g.CODEX_CONFIG)
+        self.assertIsNone(self.g.refusal_message("claude", "failed to load configuration: config.toml"))
+        task = self.assign()
+        script = r"""import sys
+print(r"failed to load configuration: D:\dummy\.codex\config.toml:1:16: unknown variant", file=sys.stderr, flush=True)
+"""
+        self.run_worker(task, script, "codex")
+        errors = [row[0] for row in self.g.db.execute("SELECT body FROM events WHERE kind='error'")]
+        self.assertIn(self.g.CODEX_CONFIG, errors)
 
 
 if __name__ == "__main__":

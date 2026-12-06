@@ -6,7 +6,7 @@
 
 后台 worker 独立于 Pi。SQLite 默认位于用户主目录 .navis/tasks.db，NAVIS_DATA 可选择独立数据目录。Pi 在交互模式显示审批选择，按事件序号接收状态更新。使用一个活动的 Pi 交互窗口；异常发生在消息注入和确认之间时仍可能重报。遇到未知状态时网关保留目录占用。
 
-授权任务目录内，Codex app-server 使用 sandbox workspace-write 与 approvalPolicy on-request：目录内读写和沙箱内命令不逐项询问，目录外和提权仍交给 Pi。Claude 使用 --permission-mode acceptEdits、--permission-prompts host，以及有限的 --allowedTools。Grok Build 使用 --permission-mode acceptEdits 和有限的 --allow。仍需批准的操作进入 awaiting_authorization，只在交互窗口里选择；headless 不能批准。Grok 的 streaming-messages-json 没有可停靠的权限事件，未被规则放行的调用会明确失败。沙箱保持开启。Grok Bot 状态为 BLOCKED_UNSUPPORTED_INTERFACE。
+授权任务目录内，Codex app-server 使用 sandbox workspace-write 与 approvalPolicy on-request：目录内读写和沙箱内命令不逐项询问，目录外和提权仍交给 Pi。Claude 使用 --permission-mode acceptEdits、--permission-prompts host，以及有限的 --allowedTools。目录内写入因此可以无人值守完成。Claude 的 print 模式对目录外写入会在发出 can_use_tool 之前直接拒绝，这种结果记为失败，不能在 Pi 里补批准。Grok Build 使用 --permission-mode acceptEdits，另加 --allow Edit(./**)、Write(./**) 和该任务目录的绝对路径规则；headless 下 acceptEdits 本身不会放行 Write。Grok 的 streaming-messages-json 没有可停靠的权限事件，规则未覆盖的调用会明确失败。沙箱保持开启。Grok Bot 状态为 BLOCKED_UNSUPPORTED_INTERFACE。
 
 请参阅 TEST-RESULTS.md 中的本机实测结果、SECURITY.md 中的密钥轮换步骤及 CHANGELOG.md。
 ## Phase 3 日常使用

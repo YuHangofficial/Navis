@@ -80,9 +80,41 @@ CLAUDE_ALLOWED = (
 )
 GROK_ALLOWED = (
     "Read", "Grep",
+    # Headless grok does not apply acceptEdits to Write. These are the documented
+    # working-directory globs: relative paths match ./**, and traversal does not.
+    "Edit(./**)", "Write(./**)",
     "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git commit *)",
     "Bash(npm run *)", "Bash(python *)", "Bash(pytest *)",
 )
+CLAUDE_UNPARKED = "Claude denied this tool call before sending a can_use_tool host request, so it was not parked as awaiting_authorization"
+GROK_UNPARKED = "Grok refused a tool call because a headless run cannot ask for approval. streaming-messages-json has no permission-request event, so it was not parked as awaiting_authorization"
+CODEX_CONFIG = "Codex failed to load its local config.toml before the turn started. Navis did not change that file."
+
+
+def grok_directory_rules(cwd):
+    """Absolute Edit/Write globs for the authorized directory. Documented path rules match the path string as given."""
+    if not cwd:
+        return ()
+    root = Path(cwd)
+    forms = []
+    for text in (root.as_posix().rstrip("/"), str(root).rstrip("\\/")):
+        if text and "(" not in text and ")" not in text and text not in forms:
+            forms.append(text)
+    return tuple(f"{prefix}({text}/**)" for text in forms for prefix in ("Edit", "Write"))
+
+
+def refusal_message(agent, text):
+    body = str(text)
+    if agent == "grok-build" and "headless run cannot ask for approval" in body:
+        return GROK_UNPARKED
+    if agent == "codex" and "failed to load configuration" in body and "config.toml" in body:
+        return CODEX_CONFIG
+    return None
+
+
+def note_once(task, message):
+    if message and not db.execute("SELECT 1 FROM events WHERE id=? AND kind='error' AND body=?", (task, message)).fetchone():
+        event(task, "error", message)
 
 
 def allow_args(flag, rules):
@@ -92,7 +124,7 @@ def allow_args(flag, rules):
     return args
 
 
-def command(agent, session, prompt):
+def command(agent, session, prompt, cwd=None):
     program = exe(agent)
     if not program:
         raise ValueError("Agent executable or supported interface unavailable")
@@ -106,7 +138,7 @@ def command(agent, session, prompt):
     if agent == "claude":
         args += ["--permission-mode", "acceptEdits", *allow_args("--allowedTools", CLAUDE_ALLOWED)]
     if agent == "grok-build":
-        args += ["--permission-mode", "acceptEdits", *allow_args("--allow", GROK_ALLOWED), "-p", prompt]
+        args += ["--permission-mode", "acceptEdits", *allow_args("--allow", (*GROK_ALLOWED, *grok_directory_rules(cwd))), "-p", prompt]
     if agent == "claude" and os.getenv("NAVIS_CLAUDE_PROFILE"):
         return ["powershell", "-NoProfile", "-File", str(ROOT/"claude-profile.ps1"), *args], prompt
     if agent == "claude":
@@ -171,7 +203,7 @@ def worker(task):
     proc = None
     close_job = None
     try:
-        argv, stdin = command(info["agent"], info["session"], info["prompt"])
+        argv, stdin = command(info["agent"], info["session"], info["prompt"], info["cwd"])
         plain = [] if info["agent"]=="deepseek" else None
         env = deepseek_adapter.native_env() if plain is not None else None
         proc = subprocess.Popen(argv, cwd=info["cwd"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -265,6 +297,11 @@ def worker(task):
             if kind == "stderr":
                 if plain is None:
                     event(task, "diagnostic", line)
+                    message = refusal_message(info["agent"], line)
+                    if message:
+                        if info["agent"] == "grok-build":
+                            grok_blocked = True
+                        note_once(task, message)
                 elif "credentials-local" in line and "must be a string" in line:
                     if not db.execute("SELECT 1 FROM events WHERE id=? AND kind='error'", (task,)).fetchone():
                         event(task, "error", "DSH native credential store schema is incompatible with the installed CLI")
@@ -295,15 +332,17 @@ def worker(task):
             if tag == "item.completed" and obj.get("item", {}).get("type") == "agent_message":
                 event(task, "reply", obj["item"]["text"])
             elif tag == "system" and obj.get("subtype") == "permission_denied":
-                event(task, "error", "Permission denied without an operable approval request")
+                event(task, "error", CLAUDE_UNPARKED)
             elif tag == "result":
                 event(task, "reply", obj.get("result") or obj.get("errors") or tag)
                 terminal = "failed" if obj.get("is_error") else "completed"
+                if refusal_message(info["agent"], line):
+                    grok_blocked = info["agent"] == "grok-build" or grok_blocked
+                    note_once(task, refusal_message(info["agent"], line))
                 if obj.get("permission_denials"):
                     event(task, "permissions", json.dumps(obj["permission_denials"], ensure_ascii=False))
                     terminal = "failed"
-                    event(task, "error", "Agent exited while approval was still awaiting_authorization" if pending
-                          else "Permission denied without an operable approval request")
+                    event(task, "error", "Agent exited while approval was still awaiting_authorization" if pending else CLAUDE_UNPARKED)
             elif tag == "user" and info["agent"] == "grok-build":
                 content = obj.get("message", {}).get("content", [])
                 blocks = content if isinstance(content, list) else []
@@ -317,6 +356,7 @@ def worker(task):
                 terminal = "completed" if tag == "turn.completed" else "failed"
                 if tag == "turn.failed":
                     event(task, "error", obj.get("error"))
+                    note_once(task, refusal_message(info["agent"], obj.get("error")))
             else:
                 detail = obj.get("message")
                 if not isinstance(detail, str):
