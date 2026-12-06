@@ -6,12 +6,12 @@
 
 后台 worker 独立于 Pi。SQLite 默认位于用户主目录 .navis/tasks.db，NAVIS_DATA 可选择独立数据目录。Pi 在交互模式显示审批选择，按事件序号接收状态更新。使用一个活动的 Pi 交互窗口；异常发生在消息注入和确认之间时仍可能重报。遇到未知状态时网关保留目录占用。
 
-Codex 使用 app-server，命令与文件修改请求由 Pi 展示。当前运行环境的 Windows 沙箱有时报告缺少 package identity，一次只读命令也可能需要原生授权。Claude 默认 CLI 的流式权限通道尚待可用线路验收。命名 profile 与 Grok Build 尚无原生审批回传。Grok Bot 状态为 BLOCKED_UNSUPPORTED_INTERFACE。
+授权任务目录内，Codex app-server 使用 sandbox workspace-write 与 approvalPolicy on-request：目录内读写和沙箱内命令不逐项询问，目录外和提权仍交给 Pi。Claude 使用 --permission-mode acceptEdits、--permission-prompts host，以及有限的 --allowedTools。目录内写入因此可以无人值守完成。Claude 的 print 模式对目录外写入会在发出 can_use_tool 之前直接拒绝，这种结果记为失败，不能在 Pi 里补批准。Grok Build 使用 --permission-mode acceptEdits，另加 --allow Edit(./**)、Write(./**) 和该任务目录的绝对路径规则；headless 下 acceptEdits 本身不会放行 Write。Grok 的 streaming-messages-json 没有可停靠的权限事件，规则未覆盖的调用会明确失败。沙箱保持开启。Grok Bot 状态为 BLOCKED_UNSUPPORTED_INTERFACE。
 
 请参阅 TEST-RESULTS.md 中的本机实测结果、SECURITY.md 中的密钥轮换步骤及 CHANGELOG.md。
 ## Phase 3 日常使用
 
-可以输入「汇报昨天的工作和今天待处理的事项」「找出上周由 Codex 做的那个任务」「这个任务延期」或「等前一个完成后再做下一项」。历史按北京时间取自然日和周一开始的一周。用户分类记录与实际取消或分配是独立操作。审查由 review_of 绑定来源，依赖由 depends_on 绑定前置任务，前置失败或取消会阻止后续执行。
+可以输入「汇报昨天的工作和今天待处理的事项」「找出上周由 Codex 做的那个任务」「这个任务延期」或「等前一个完成后再做下一项」。历史按北京时间取自然日和周一开始的一周。用户分类记录与实际取消或分配是独立操作。审查由 review_of 绑定来源，提示中附带来源目录的只读副本，不把来源目录加入可写范围。依赖由 depends_on 绑定前置任务，前置失败或取消会阻止后续执行。
 
 第五个 Worker 为本机 DSH headless。优先发现 DSH_HOME 或用户主目录 .dsh 下已安装的 profile CLI，可通过 NAVIS_DSH_ENTRY 指定原生入口。该 profile 每次新建会话。现有凭据文件与 CLI 解析器不兼容。状态和恢复步骤见 HANDOVER.md、USER-ACTIONS.md。
 

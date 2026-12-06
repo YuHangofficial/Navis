@@ -33,7 +33,7 @@ class Turn:
             return {"type": "turn.failed", "error": obj["error"]}
         if obj.get("id") == 1:
             self.write({"method": "initialized"})
-            options = {"cwd": self.task["cwd"], "approvalPolicy": "on-request", "sandbox": "read-only"}
+            options = {"cwd": self.task["cwd"], "approvalPolicy": "on-request", "sandbox": "workspace-write"}
             if self.thread:
                 options["threadId"] = self.thread
             self.write({"id": 2, "method": "thread/resume" if self.thread else "thread/start", "params": options})
