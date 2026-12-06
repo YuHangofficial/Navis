@@ -18,3 +18,11 @@
 - Recorded the DeepSeek Harness credentials schema blocker and preserved the no-modification boundary.
 Phase 5 增加 relay_message、list_messages 和 SQLite 通信记录。修正 DSH 凭据格式诊断。
 Phase 5 增加主动组会、当前轮次等待、分层超时和用户 Pi 配置选择。Pi 主持的跨厂商问答与三方会议通过真实验收。
+
+## 2026-12-06 Personal Context
+
+- 增加 Personal Context 0.2.0a1 客户端：MCP stdio 与回环 `POST /agent/{method}`，只覆盖官方 14 个 Service 方法。
+- 任务只附带与该任务重叠的 `current` 事实摘录，并保留来源。画像不写入司南。
+- 长期事实只用 `context_submit_memory_reports` 提交。`pending` 不是已保存。提交失败不让用户任务失败。
+- 增加「昨天留下什么、今天做什么」简报，以及我自己做、交给执行者、一起做、推迟或取消的安排。
+- 真实验收仍要等主人启动服务，并单独授予一个 codex 或 claude-code 连接。见 PERSONAL-CONTEXT.md。

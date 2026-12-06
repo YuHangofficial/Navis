@@ -1,0 +1,9 @@
+{
+  "transport": "mcp",
+  "principal": "codex",
+  "data_dir": "<PAC_DATA_DIR>",
+  "python": "<python>",
+  "main": "<path-to-Personal-Context/main.py>",
+  "key_file": "<PAC_DATA_DIR>/credentials/<client_id>.key",
+  "base_url": "http://127.0.0.1:8798"
+}

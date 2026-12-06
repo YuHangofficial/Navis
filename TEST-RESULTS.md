@@ -106,3 +106,7 @@ Navis.cmd 使用用户目录 .pi/agent/models.json；CC Switch 的 Pi/keyan1 与
 Pi 主持 Grok 与 Claude 原会话问答。问题事件 2631，投递 2634；回答 4641，投递 4643；Grok 最终回复 4652，确认空字符串保留，None 抛 TypeError。原生会话沿用 01a24523-f4b4-74f1-9269-a66e78d54924 与 04051a3d-6a9c-4abb-be0d-9fa24b6582b9。
 用户主动召集会议通过 Navis.cmd 完成。会议最多三轮九次，整体 600 秒。Codex edef12b1、Claude 19f06d85、Grok 7a71a61d 均返回三轮回复，SQLite 保存发言。首次与工程任务共用工作目录遇互斥，已改为独立会议目录。实际记录在临时目录 <isolated-test-run>/data/tasks.db。
 工程任务 fe5bb13d 触发原生写权限审批并超时。Claude 后续任务 b15092e5 失败。工程源码和测试未验收。原有 19 项加会议预算与重放测试共 20 项通过。真人 TUI 待观察原生批准、拒绝和编辑草稿时的完成通知。
+
+## Personal Context 客户端
+
+自动化测试伪造 14 个 Service 方法，或使用临时 SQLite。不连接真实 Personal Context，不读取用户目录 `.navis/tasks.db`，不使用预览钥匙。真实验收尚未进行，步骤见 PERSONAL-CONTEXT.md。

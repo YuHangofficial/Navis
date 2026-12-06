@@ -15,6 +15,8 @@ Navis（司南）是个人多智能体管理中枢。Pi Agent 是当前用户入
 - `codex_rpc.py`、`claude_stream.py`、`deepseek_adapter.py` 是执行器适配层。
 - `meetings.py` 实现用户主动召集的三轮组会。
 - `organization.py` 提供历史查询、工作汇报和用户分类。
+- `personal_context.py` 是 Personal Context 0.2.0a1 客户端，只调用官方 14 个 Service 方法。
+- `briefing.py` 用当前画像事实和司南任务历史做今日安排。画像不写入司南。
 - `privacy.py` 负责敏感字段遮罩和安全持久化。
 - `test_*.py` 是自动化测试和协议测试。
 - `README.md`、`HANDOVER.md`、`TEST-RESULTS.md` 记录使用方式、验收和限制。
@@ -55,7 +57,7 @@ python -m unittest discover -v
 
 ## 后续方向
 
-优先完成真实工程实现、独立审查、修复和测试闭环。随后完善会议结果持久化、用户决策记录、跨 Worker 证据引用和真实通知体验。涉及 Personal Context 时只使用其现有 MCP 接口，不修改该项目源码、数据库或权限策略。
+优先完成真实工程实现、独立审查、修复和测试闭环。随后完善会议结果持久化、用户决策记录、跨 Worker 证据引用和真实通知体验。涉及 Personal Context 时只使用官方 14 个 Service 方法（MCP stdio 或回环 `POST /agent/{method}`），不修改该项目源码、数据库或权限策略。项目记忆不在这 14 个方法里，不要另写读取方式。配置和真实验收见 `PERSONAL-CONTEXT.md`。
 
 ## 安全边界
 

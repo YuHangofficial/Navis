@@ -444,6 +444,8 @@ def dispatch(op, p):
     if op in ("work_report","search_tasks","classify_task"):
         from organization import dispatch as organization_request
         return organization_request(db,op,p)
+    if op in ("daily_briefing","schedule_work","submit_memory","claim_decision_packet"):
+        return personal_ops(op, p)
     if op == "approvals":
         return [dict(x) for x in db.execute("SELECT key,task,operation,detail,cwd,agent FROM approvals JOIN tasks ON tasks.id=approvals.task WHERE delivered=0 AND decision IS NULL AND cancel=0 AND state='awaiting_authorization'")]
     if op == "decide":
@@ -534,6 +536,10 @@ def dispatch(op, p):
     msg = p["message"].strip()
     if not msg:
         raise ValueError("Empty message")
+    pac_note = None
+    if op == "assign_task":
+        import personal_context as pac
+        msg, pac_note = pac.attach_excerpt(msg, root=DATA)
     db.execute("BEGIN IMMEDIATE")
     token = p.get("request_id")
     if token:
@@ -600,7 +606,33 @@ def dispatch(op, p):
     except OSError:
         db.execute("UPDATE tasks SET state='failed',notice=1 WHERE id=? AND state IN ('waiting','submitted')", (task,))
         raise
-    return {"task_id":task,"state":state}
+    result = {"task_id":task,"state":state}
+    if pac_note:
+        result["personal_context"] = pac_note
+    return result
+
+
+def personal_ops(op, p):
+    import briefing
+    import personal_context as pac
+    if op == "daily_briefing":
+        return briefing.daily(db, pac, root=DATA)
+    if op == "schedule_work":
+        return briefing.schedule(db, p, assign=_schedule_assign, cancel=_schedule_cancel,
+                                 read_profile=pac.reader_if_configured(DATA))
+    if op == "submit_memory":
+        return pac.submit_from_request(p, root=DATA)
+    if op == "claim_decision_packet":
+        return pac.claim_packet(p.get("share_id"), root=DATA)
+    raise ValueError("Unknown operation")
+
+
+def _schedule_assign(agent, cwd, message):
+    return handle("assign_task", {"agent": agent, "cwd": cwd, "message": message})
+
+
+def _schedule_cancel(task_id):
+    return handle("cancel_task", {"task_id": task_id})
 
 
 if __name__ == "__main__":

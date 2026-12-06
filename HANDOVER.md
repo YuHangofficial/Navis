@@ -18,6 +18,10 @@ gateway.py 与 registry.py 管理任务认领、前置依赖、取消、审批�
 
 只读核实 Personal Context 位于 D:/pac/PersonalAIContextPreview-v6，Git HEAD 为 a3e248b9510249804de2e0b8f61179ccb6a2087b，pac/mcp_server.py 提供 context_get_capabilities 和 context_get_profile。拟通过现有 MCP 接口在获得授权后读取个人长期上下文，组织任务和历史仍存 Navis。此次只读取接口定义和版本。
 
+## Personal Context 客户端 · 2026-12-06
+
+上面那段只覆盖了两个读取方法，不能再当作接口说明。司南现在按官方 0.2.0a1 的 14 个 Service 方法做客户端，配置和真实验收写在 PERSONAL-CONTEXT.md。项目记忆不在可调用接口里。v6 工作树、已发布预览目录和 12 月仍在使用的数据目录不是同一个库；在主人选定数据目录、启动服务，并单独授予一个 codex 或 claude-code 连接之前，不要读取真实画像。
+
 下一次验收优先恢复一个独立执行者，重跑随机文件读取和 Codex 交付物独立审查，然后完成 TUI 批准、拒绝与输入中通知测试。现阶段 Windows 是实测环境，WSL 原生执行链路尚未验收。
 
 ## Phase 4 status · 2026-12-05

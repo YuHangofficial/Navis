@@ -38,4 +38,4 @@ def clean(value):
         text = text.replace(secret, "[redacted]")
     text = re.sub(r"(?i)\b(Bearer|Basic)\s+[^\s,\"']+", r"\1 [redacted]", text)
     text = FIELD.sub(mask_field, text)
-    return re.sub(r"\b(?:sk-|xai-|ghp_|github_pat_)[a-zA-Z0-9_-]{8,}", "[redacted]", text)
+    return re.sub(r"\b(?:sk-|xai-|ghp_|github_pat_|pcp_)[a-zA-Z0-9_-]{8,}", "[redacted]", text)

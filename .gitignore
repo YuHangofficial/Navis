@@ -23,6 +23,9 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
+personal-context.json
+personal-context.bearer
+**/*.key
 **/models.json
 **/auth.json
 **/credentials*.yml
