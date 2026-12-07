@@ -1,7 +1,7 @@
 """Pure command and result adapter for the installed DeepSeek Harness CLI."""
 from pathlib import Path
 import os
-from privacy import KEYS
+import privacy
 
 
 def entrypoint():
@@ -14,12 +14,13 @@ def entrypoint():
 
 def native_env():
     env = os.environ.copy()
+    keys = privacy.redaction_keys()
     for name in list(env):
-        if env[name] in KEYS or name.upper().endswith(("_API_KEY","_AUTH_TOKEN","_ACCESS_TOKEN")):
+        if env[name] in keys or name.upper().endswith(("_API_KEY","_AUTH_TOKEN","_ACCESS_TOKEN")):
             del env[name]
     root = Path(env.get("DSH_HOME",Path.home()/".dsh"))
     files = [root/".credentials.yaml", *list((root/"profiles/headless").glob("*.yml"))]
-    if any(key.encode() in file.read_bytes() for file in files if file.is_file() for key in KEYS):
+    if any(key.encode() in file.read_bytes() for file in files if file.is_file() for key in keys):
         raise ValueError("BLOCKED_CREDENTIAL_ROTATION")
     return env
 
